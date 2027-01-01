@@ -1,4 +1,4 @@
-# Phase 1 testing notes
+# Testing notes
 
 ## Commands and results
 
@@ -67,4 +67,65 @@ TypeScript type checking passed again. The checker now supports 40 jurisdiction 
 - Status precedence and warning-only outcomes.
 - Long single lines and 10,000 mixed batch entries.
 
-These tests verify implemented behavior and regression handling; they do not verify the existence of any company/LLP or independently certify every state/class mapping. UI accessibility, responsive layout, and browser rendering with large data are deferred to phase 2.
+These tests verify implemented behavior and regression handling; they do not verify the existence of any company/LLP or independently certify every state/class mapping. UI and browser testing were not yet included in the phase 1 runs; see phase 2 results below.
+
+## Phase 2 — real browser verification (1 January 2027)
+
+Commands tested:
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
+
+The environment's standard Playwright browser download was blocked, so Chromium 158 was obtained as a temporary bundled executable and the E2E suite was run with `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/tmp/chromium`. This extra binary is not an application dependency or included in the repository.
+
+### Test results
+
+| Check | Result |
+|---|---|
+| TypeScript type checking | Passed |
+| Existing Vitest engine tests | 132/132 passed (3 test files; 464 ms) |
+| Playwright browser tests | 8/8 passed (9.4 s) |
+| Vite production build | Passed |
+| Production preview smoke check | Example batch rendered 5 cards; no page errors or 390px overflow |
+
+The engine sources and its 132 tests were not modified during the UI phase.
+
+### Regression discovered in the browser
+
+The first Playwright run passed the standard workflows, but 2 of 7 browser tests timed out before checking the data: Playwright's native multiline textarea insertion was very slow for 10,000 lines in this environment. This was an input insertion bottleneck, not a validation rule failure. A production bulk-paste handler now replaces the selected textarea range in one operation for large clipboard pastes (10,000 or more characters). The test was changed to exercise **actual browser clipboard paste**, matching the user's intended workflow, and a selection-replacement test was added. Ordinary small pastes still follow native browser behavior.
+
+All 8 browser tests then passed, including:
+
+- Empty and whitespace-only input, help message, example loading, and clear.
+- All three result statuses, decoded fields for CIN and LLP, and every error/warning.
+- Filtering, no matching results, duplicate/blank-line notes, stale-result clearing.
+- **10,000 unique mixed identifiers** with counts of 5,000 valid, 2,500 needing verification and 2,500 invalid.
+- 20 rendered cards per page, navigation to page 2 and filter reset to page 1, partial last page.
+- Phone-width layouts at 390px and 320px, including a 100,000-character malformed line with no page overflow.
+- Bulk clipboard paste replacing only the selected portion of the textarea.
+- New input cancels or clears old validation work.
+
+### Observed 10,000-entry browser performance
+
+Final browser run, Chromium headless in this environment. Times include Playwright interaction and assertion waits; not a microbenchmark.
+
+| Interaction | Observed |
+|---|---:|
+| Browser clipboard transfer + paste | 364 ms |
+| Check to rendered result/summary | 495 ms |
+| Next page | 121 ms |
+| Invalid filter | 156 ms |
+| Maximum observed animation-frame gap during check/page/filter | 100 ms |
+| Maximum cards mounted at once | 20 |
+
+The page remained navigable and rendered only the current page, not 10,000 cards. A 100 ms animation-frame gap is a brief hitch, not evidence of instantaneous rendering. The Web Worker isolates validation CPU work, but sending the full results back still incurs serialization/deserialization and rendering cost. These observations are machine-specific; the tests use a timeout to catch a hung page rather than a brittle performance threshold.
+
+### UI scope and open checks
+
+Inspected screenshots of the desktop initial and result views and the mobile results view. Layout and issue display are intentionally restrained, with green / amber / red used for statuses. The mobile filters use a two-column grid and all controls remain reachable. A direct production preview check also verified the worker asset functions outside the dev server.
+
+This is not a formal accessibility certification. Physical iOS/Android devices, Firefox/Safari, very large batches beyond 10,000, native undo for custom bulk paste, and deployment-specific routing are not yet verified. No registry lookup, public deployment, GitHub publishing or submission artifacts were added in phase 2.
