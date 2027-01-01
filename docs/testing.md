@@ -129,3 +129,27 @@ The page remained navigable and rendered only the current page, not 10,000 cards
 Inspected screenshots of the desktop initial and result views and the mobile results view. Layout and issue display are intentionally restrained, with green / amber / red used for statuses. The mobile filters use a two-column grid and all controls remain reachable. A direct production preview check also verified the worker asset functions outside the dev server.
 
 This is not a formal accessibility certification. Physical iOS/Android devices, Firefox/Safari, very large batches beyond 10,000, native undo for custom bulk paste, and deployment-specific routing are not yet verified. No registry lookup, public deployment, GitHub publishing or submission artifacts were added in phase 2.
+
+## Phase 3 — GitHub Pages build verification (1 January 2027)
+
+Changed only deployment configuration and documentation; the UI, engine and 140 existing tests are unchanged.
+
+- `npm test`: **132/132 passed**, three test files (424 ms).
+- `npm run build`: TypeScript and Vite production build both passed.
+- `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/tmp/chromium npm run test:e2e`: **8/8 passed** (10.9 s). The temporary Chromium executable is not included in the project.
+- Repeated 10,000-entry browser observation: paste 251 ms; check 489 ms; next page 135 ms; filter 166 ms; 20 cards mounted; longest observed animation-frame gap 150 ms. This run had a brief hitch and is not a performance guarantee.
+
+### Static hosting smoke test
+
+Set Vite's base to `./`, then served the exact same built `dist/` files at both `/` and `/cin-checker/` on a local plain HTTP static server (not Vite's dev server). Used Chromium at 390px to test each URL:
+
+| Check | Root | Project subpath |
+|---|---|---|
+| HTML, JS and CSS requests | Passed | Passed |
+| Worker request (HTTP 200) | Passed | Passed |
+| Favicon request (HTTP 200) | Passed | Passed |
+| Example check (5 total, 3 valid, 1 warning, 1 invalid) | Passed | Passed |
+| Invalid filter | Passed | Passed |
+| No JS errors, failed requests or mobile overflow | Passed | Passed |
+
+This verifies that the production build can be hosted at a repository subpath, but is not a live GitHub deployment. The workflow is included; its remote execution and public URL must be verified after the owner creates the repo and enables Pages. GitHub Actions runs unit tests and the build; browser tests were run locally.

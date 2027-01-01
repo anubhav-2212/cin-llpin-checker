@@ -1,21 +1,132 @@
-# CIN checker
+# CIN & LLPIN Checker
 
-A client-side validator and decoder for Indian Corporate Identity Numbers (CINs) and Limited Liability Partnership Identification Numbers (LLPINs).
+A small, client-side web tool for Indian company and LLP identifiers, built for the FileSure internship take-home project. It lets CAs, lawyers and business owners paste identifiers one per line, check their format, and understand the information encoded in each.
 
-**Phase 2 — working web application.** The React interface, validation engine, reference mappings, and automated tests are implemented. No backend, database, or external API dependency. Public deployment and GitHub submission are still pending.
+**This is a format checker, not an MCA registry lookup.** A valid format does not mean the company or LLP exists, is active, or has supplied accurate information.
 
-## Run locally
+## Quick start
 
-Requirements: Node.js 22.12+ (tested on Node 24.24.0) and npm.
+Requires Git (for cloning), Node.js **22.12+** and npm. Node 24 is used in the deployment workflow.
 
 ```sh
 npm ci
-npm run dev -- --host 127.0.0.1 --port 5173
+npm run dev
 ```
 
-Open **http://localhost:5173/** in your browser. Click Try examples, then Check identifiers.
+Open the URL printed by Vite (normally http://localhost:5173/). Select **Try examples**, then **Check identifiers**. Alternatively, paste your own list, one identifier per line. The summary shows the total and three outcome counts; use the filters and pagination to inspect results.
 
-### Tests and production build
+## What the checker decodes
+
+### CIN: 21 characters
+
+Example: `L17110MH1973PLC019786`.
+
+| Characters | Example | Meaning | Check |
+|---|---|---|---|
+| 1 | L | Listed company (L); U means unlisted | L or U |
+| 2–6 | 17110 | Industry/NIC code | Five digits; syntax only |
+| 7–8 | MH | Registration jurisdiction (state/ROC-associated code) | Supported or explicitly disputed two-letter code |
+| 9–12 | 1973 | Incorporation year | Four digits, nonzero, not in the future (India time); pre-1850 needs review |
+| 13–15 | PLC | Public limited company | Supported three-letter classification |
+| 16–21 | 019786 | Registration serial | Six digits; preserve leading zeros |
+
+### LLPIN: 8 characters
+
+Example: `AAA-1234`.
+
+| Characters | Example | Meaning |
+|---|---|---|
+| 1–3 | AAA | Alphabetic series |
+| 4 | - | Required hyphen |
+| 5–8 | 1234 | Numeric series |
+
+An LLPIN identifies the identifier type as LLP but does not encode state, incorporation year or listing status. The UI explicitly says that these fields are not encoded or are not applicable; it never makes up those details.
+
+### Three outcomes
+
+| Status | Meaning | Example |
+|---|---|---|
+| Valid format | Passes the implemented checks | `L17110MH1973PLC019786` |
+| Needs verification | No hard errors, but an ambiguous reference code or unusually early incorporation year needs manual review | `U72900CG2020PTC123456` |
+| Invalid | At least one hard structural or supported-reference failure | `U72900ZZ2020PTC123456` |
+
+The examples illustrate validation, not verified MCA registration. Hard errors take precedence over warnings; all detected issues are returned, including warnings on an invalid identifier.
+
+## How validation works
+
+1. Split the input into physical lines (LF, CRLF or CR), preserving original line numbers. Ignore blank lines and retain duplicates, noting their first matching line.
+2. Trim outer whitespace and uppercase ASCII letters. Do not remove internal spaces, add a missing hyphen, or silently repair malformed numbers.
+3. Detect the likely identifier type, even if it is malformed. An unrecognizable input receives an explicit error.
+4. For a CIN, validate each fixed-width segment independently when the overall length is correct. When the length is wrong, report that instead of pretending shifted characters are reliable. For an LLPIN, check the letter series, separator and numeric series.
+5. Return structured decoded fields, errors and warnings. A field is shown only when reliable; missing/unknown details stay unknown. Derive the result status from the issues.
+6. Count each outcome and render the results. The interface displays the engine's issue messages instead of duplicating rule checks.
+
+For example, changing MH to ZZ produces a state-code error while preserving decodable fields such as the listing status. Changing the year to a future year as well produces a second independent error. This is more useful than a generic “invalid” message.
+
+## Architecture
+
+React + TypeScript + Vite; pure TypeScript validation engine, no backend or database.
+
+```text
+Textarea → useBatchCheck → Web Worker → processBatch
+                                            ↓
+                                 normalize + detectIdentifier
+                                            ↓
+                                  validateCIN / validateLLPIN
+                                            ↓
+                                 data mappings + issue helpers
+                                            ↓
+                              BatchResult (results + summary)
+                                            ↓
+                             React summary, filters and cards
+```
+
+| Path | Responsibility |
+|---|---|
+| `src/data/` | State/ROC code mappings, company types and illustrative examples |
+| `src/types/identifier.ts` | Typed result, issue, batch and validation-option contracts |
+| `src/lib/` | Normalization, detection, validation, status precedence and batch processing |
+| `src/lib/validation.worker.ts` | Executes the engine away from the browser's main UI thread |
+| `src/lib/workerProtocol.ts` | Typed UI/worker messages |
+| `src/hooks/useBatchCheck.ts` | Starts, cancels and receives worker jobs |
+| `src/components/` | Form, result cards, summary, filters and pagination; presentation only |
+| `src/App.tsx`, `src/index.css` | Page coordination and responsive styling |
+| `tests/`, `e2e/` | Vitest engine tests and Playwright browser checks |
+| `docs/research.md` | Sources, complete supported maps and historical caveats |
+| `docs/testing.md` | Test runs, performance observations and regression fixes |
+| `.github/workflows/deploy.yml` | Automated test, build and GitHub Pages deployment |
+| `ai-chats/` | Original unedited Markdown AI chat exports (add before submission) |
+
+Example of calling the engine directly without React:
+
+```ts
+import { processBatch } from './src/lib';
+
+const { results, summary } = processBatch(
+  'L17110MH1973PLC019786\nAAA-1234\nU72900CG2020PTC123456\nU72900ZZ2020PTC123456'
+);
+
+// summary = { total: 4, valid: 2, needsVerification: 1, invalid: 1,
+//             blankLines: 0, duplicates: 0 }
+// results[0].decoded?.state === 'Maharashtra'
+// results[1].decoded?.state === null
+// results[2].status === 'needs_verification'
+// results[3].errors[0].code === 'UNKNOWN_STATE_CODE'
+```
+
+Use `validateIdentifier(value)` for a single identifier (the optional second argument is the physical line number; the third is validation options). The result contains the original and normalized input, physical line number, type, status, decoded details, errors and warnings. Issues include stable codes, affected fields, messages and, where reliable, one-based character positions. Tests can inject a fixed current year (e.g. `processBatch(input, { currentYear: 2026 })`).
+
+## Design and engineering decisions
+
+- **Offline-first, no backend.** The input is processed in the browser and is not sent to a server. This keeps the architecture simple and avoids the need for credentials, a database or a paid API. Publishing the static assets does not publish user-entered identifiers.
+- **One source of validation truth.** The React components only present engine output. A correction to a state or company type belongs in the reference data or engine, not in every component.
+- **Three outcomes rather than forcing a binary answer.** A historical ambiguity is not the same as a hard error. Known disputed alternatives become warnings; unknown unsupported codes are rejected. The exact policy and evidence are in [research.md](docs/research.md).
+- **Many-to-one state mapping.** The two-letter segment can be ROC-associated. Maharashtra accepts MH/PN, Tamil Nadu TN/TZ, Telangana TG/TS, and Uttarakhand UR/UT. PN and TZ are supported by published records; TS and UT are accepted compatibility aliases with weaker individual-CIN evidence. The original code is preserved. Historic names and disputed alternatives are documented separately.
+- **No invented cross-field rules.** Public limited is not synonymous with listed. Registration jurisdiction or listing can change, so the app does not compare a CIN's incorporation year with the creation date of a modern state or ROC.
+- **Bounded rendering.** A worker validates the full batch; only 20 result cards mount at once. Pagination and filters cover the entire result set. Editing the textarea cancels active work and clears old results. Large clipboard pastes replace the selection in one operation; very long malformed values have an explicitly labelled preview, not silent truncation.
+- **Professional, responsive design.** Plain-language statuses with green, amber and red used where meaningful; a readable input, output summary, filters, empty state and phone-friendly result cards. Text, not colour alone, communicates status.
+
+## Testing
 
 ```sh
 npm run typecheck
@@ -25,89 +136,36 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The Vitest suite covers engine rules; Playwright exercises the actual UI in Chromium. It starts its own local Vite server if none is already running. Use `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chromium npm run test:e2e` if a compatible Chromium binary is already installed and the standard Playwright browser download is unavailable.
+Vitest covers all supported reference codes, malformed segment combinations, historical and future years, LLPIN separators, normalization, blank lines, duplicates and large batches. Playwright runs against the app in Chromium, covering examples, filters, empty checks, pagination, mobile widths (320px and 390px), a 100,000-character malformed line and a 10,000-entry clipboard-paste batch.
 
-Use `npm run test:watch` during development. `npm run preview` serves the built `dist/` locally. For free static hosting, use `npm run build` with output directory `dist`; a project-subpath host such as GitHub Pages may also require the appropriate Vite base path.
+The existing suites contain **132 unit tests and 8 browser tests**. Detailed results, original failures and fixes are in [testing.md](docs/testing.md). Performance observations are specific to the test machine, not promises for every device.
 
-## Architecture
+Playwright starts its own local Vite server. If the standard browser download fails and a compatible Chromium is available, use `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chromium npm run test:e2e`. Use `npm run test:watch` for development.
 
-```text
-src/
-  data/                 Supported state/ROC aliases, disputed codes, company types
-  types/identifier.ts    Typed result, issue, options and batch contracts
-  lib/
-    normalize.ts         Trim outer whitespace; uppercase ASCII only
-    detectIdentifier.ts  Route likely CINs and LLPINs without strict-match bias
-    validateCIN.ts       Check the six fixed-width segments
-    validateLLPIN.ts     Check letter series, literal separator, numeric series
-    validationUtils.ts   Status precedence, Indian calendar year, safe messages
-    processBatch.ts      Single-entry API and batch orchestration
-    index.ts             Public engine API
-    validation.worker.ts Runs processBatch off the browser's UI thread
-    workerProtocol.ts    Typed messages between the UI and worker
-  hooks/useBatchCheck.ts Starts, cancels and receives worker jobs
-  components/            Input form, summary, filters, cards and pagination
-  App.tsx                Connects input, worker and results
-  index.css              Responsive, accessible UI styling
-tests/                   CIN, LLPIN, and batch unit tests
-e2e/                     Playwright browser workflow and performance tests
-docs/research.md         Sources, historical cases, decisions and limitations
-docs/testing.md          Test runs and fixes
-ai-chats/                Reserved for the user's actual, unedited chat exports
+## Production deployment
+
+```sh
+npm run build
+npm run preview
 ```
 
-## How it works
+The build produces static files in `dist/`; the preview command serves them at http://localhost:4173/ by default. Vite uses a relative asset base (`./`) so the same build works at a site's root or at a GitHub Pages project path. There are no server-side routes or environment secrets.
 
-1. Split pasted input on LF, CRLF or CR. Keep original physical line numbers and ignore blank lines.
-2. Trim surrounding whitespace and uppercase ASCII letters only. Do not remove internal spaces or automatically insert missing characters.
-3. Detect the likely identifier type using length and recognizable features, even if it is malformed.
-4. Validate each segment independently. If a CIN is not 21 characters long, report length rather than making unreliable claims about shifted segments.
-5. Return a typed result with the original and normalized value, entity-type candidate, errors, warnings, and decoded fields when reliable.
-6. Preserve duplicate rows; record the first matching normalized line without treating duplicates as errors.
+The included GitHub Actions workflow installs locked dependencies, runs the validation tests, checks TypeScript, builds the app and deploys only `dist/` to GitHub Pages. It runs on pushes to `main` or from a manual dispatch. The repository owner must enable Pages with GitHub Actions as its source.
 
-The API is synchronous business logic with linear batch processing and no network requests. The UI calls it through a Web Worker, not from a React component. Components display the returned fields, statuses and issue messages; they do not maintain copies of format rules, state mappings or classification mappings.
+For exact first-time GitHub commands, public-link verification and original chat export instructions, see [submission.md](docs/submission.md). Do not commit `dist/` or `node_modules/`.
 
-### Large lists and responsive rendering
+## Limitations
 
-- All non-blank entries are processed; no arbitrary input count limit silently drops rows.
-- The textarea handles very large clipboard pastes using a single replacement operation, preserving text outside the current selection. Ordinary pastes keep their native browser behavior. Bulk replacement may not share native paste undo history.
-- An active validation job is terminated when the input is edited, cleared, or replaced. Old results are cleared and stale worker responses cannot overwrite a new check.
-- The worker returns data once to the main thread. The whole batch is held in memory, while a filtered page mounts at most **20 result cards** at a time. Previous/Next controls on both ends of the list navigate the entire batch. This is bounded pagination, not indefinitely accumulating “show more.”
-- Very long malformed values are shown with a 160-character preview and explicit full character count; the engine still retains the entire original and normalized value.
-- Viewports at 390px and 320px, a 10,000-entry paste, a 100,000-character invalid line and selection-preserving bulk paste were tested in actual Chromium. The app uses a single client-side bundle plus a worker, not an external validation service.
-- Performance varies across devices: transferring a complete batch back to React can still briefly occupy the main thread. Memory is proportional to total input size. Larger-than-tested batches and physical mobile devices warrant further testing.
+- No MCA lookup: existence, active/struck-off status, actual current registered office, name, filings, or serial allocation are not verified.
+- The curated list contains 40 supported jurisdiction codes and 12 company classifications. Five jurisdiction alternatives are explicitly disputed. There is no claim that the list is a complete authoritative historical MCA codebook; newly introduced or obscure real codes could need research or be rejected.
+- NIC checking is five-digit syntax only; it does not validate historical industry classifications or attach industry labels.
+- Pre-1850 is a conservative review threshold, not an MCA legal rule. The latest acceptable year is calculated in India time. FLLPINs and foreign-company identifiers are outside scope.
+- Full batch data is held in browser memory. Worker transfer and rendering can still cause brief UI hitches; extremely large lists beyond the tested 10,000 entries may need further optimization. The custom large-paste operation may not integrate with the browser's native undo history.
+- The browser tests cover Chromium and simulated phone sizes, not a formal accessibility audit, Safari/Firefox, or physical iOS/Android devices.
 
-## API example
+## Submission status
 
-```ts
-import { processBatch } from './src/lib';
+Local code and deployment configuration are ready; a public deployment and public repository must be created and verified by the repository owner. The `ai-chats/` directory is intentionally empty except for a Git marker until the original conversation is exported. The candidate must also share the chat links, record the required live-style camera/screen demo, and submit all four items to FileSure.
 
-const { results, summary } = processBatch(
-  'L17110MH1973PLC019786\nAAA-1234\nU72900CG2020PTC123456\nU72900ZZ2020PTC123456'
-);
-
-// summary:
-// { total: 4, valid: 2, needsVerification: 1, invalid: 1,
-//   blankLines: 0, duplicates: 0 }
-//
-// results[0].decoded?.state === 'Maharashtra'
-// results[1].decoded?.state === null (LLPIN does not encode state)
-// results[2].status === 'needs_verification'
-// results[3].errors[0].code === 'UNKNOWN_STATE_CODE'
-```
-
-For one identifier, use `validateIdentifier(value)`. For deterministic tests, pass `{ currentYear: 2026 }` as the second argument to `processBatch`, or as the third argument to `validateIdentifier`.
-
-A `ValidationIssue` includes a stable code, affected field, human-readable message, and when safely identifiable, one-based inclusive character positions. The UI shows every returned issue without building its own validation rules. Character positions are available in the typed engine contract for future segment highlighting.
-
-## Outcomes
-
-- **Valid format:** Input passes the implemented checks; this does not prove a registered entity exists.
-- **Needs verification:** No hard errors but a disputed state code or unusually early historical year warrants MCA review.
-- **Invalid:** Structural failure, impossible/future year, or a code outside the supported reference lists. Hard errors take precedence over warnings.
-
-See [research and sources](docs/research.md) for the complete supported code lists and caveats, including multiple jurisdiction codes per state (MH/PN, TN/TZ, TG/TS and UR/UT). The checker keeps the original CIN state/ROC-associated code and decodes it to the state. Industry codes are checked for five-digit syntax, not against an exhaustive official historical NIC enumeration. The underlying mapping is curated and not claimed to be an exhaustive authoritative MCA codebook.
-
-## Submission notes
-
-Export this and any other AI conversation directly from the original chat into `ai-chats/` (Markdown, unedited). The directory is intentionally empty at this stage. The application works locally and the production build has been smoke-tested. The public live URL, GitHub repository, original AI chat exports, and recorded demo video are not yet submitted.
+Research and source citations: [docs/research.md](docs/research.md). Deployment references: [Vite static hosting guide](https://vite.dev/guide/static-deploy.html), [GitHub Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
