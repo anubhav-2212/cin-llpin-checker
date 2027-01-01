@@ -1,5 +1,6 @@
 /**
  * Supported CIN jurisdiction codes (not vehicle, ISO, or GST codes).
+ * Multiple jurisdiction codes can map to a single state (e.g. MH/PN).
  * This is a curated list, not an exhaustive official MCA codebook.
  * Evidence and historical caveats: docs/research.md.
  */
@@ -31,14 +32,18 @@ export const STATE_CODES: Readonly<Record<string, string>> = Object.freeze({
   NL: 'Nagaland',
   OR: 'Odisha',
   PB: 'Punjab',
+  PN: 'Maharashtra', // Pune ROC
   PY: 'Puducherry',
   RJ: 'Rajasthan',
   SK: 'Sikkim',
   TG: 'Telangana',
   TN: 'Tamil Nadu',
   TR: 'Tripura',
+  TS: 'Telangana', // Compatibility alias; see evidence limitations in research.md.
+  TZ: 'Tamil Nadu', // Coimbatore ROC
   UP: 'Uttar Pradesh',
   UR: 'Uttarakhand',
+  UT: 'Uttarakhand', // Compatibility alias; see research.md.
   WB: 'West Bengal',
 });
 
@@ -50,10 +55,7 @@ interface DisputedState {
 /** Do not silently substitute these plausible but unconfirmed CIN codes. */
 export const DISPUTED_STATE_CODES: Readonly<Record<string, DisputedState>> = Object.freeze({
   CG: { candidate: 'Chhattisgarh', note: 'CT is our supported CIN code.' },
-  UT: { candidate: 'Uttarakhand', note: 'UR is our supported CIN code.' },
-  UK: { candidate: 'Uttarakhand', note: 'UR is our supported CIN code; UK is a general abbreviation.' },
-  TZ: { candidate: 'Telangana', note: 'MCA documents TG as the CIN code.' },
-  TS: { candidate: 'Telangana', note: 'MCA documents TG as the CIN code.' },
+  UK: { candidate: 'Uttarakhand', note: 'UR and UT are supported; UK is a general abbreviation.' },
   OD: { candidate: 'Odisha', note: 'OR is our supported CIN code.' },
   LA: { candidate: 'Ladakh', note: 'LA is a subdivision abbreviation; its use in CINs is unconfirmed.' },
   DH: { candidate: 'Dadra and Nagar Haveli and Daman and Diu', note: 'DD and DN are supported CIN codes; use of DH in CINs is unconfirmed.' },

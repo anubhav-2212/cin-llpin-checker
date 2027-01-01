@@ -42,6 +42,20 @@ describe('Batch processing', () => {
     expect(result.summary).toMatchObject({ total: 6, valid: 4, invalid: 2, duplicates: 3 });
   });
 
+  it('keeps different jurisdiction codes distinct even when they map to the same state', () => {
+    const codes = ['MH', 'PN', 'TN', 'TZ', 'TG', 'TS', 'UR', 'UT'];
+    const input = codes.map(code => `U72900${code}2026PTC123456`).join('\n');
+    const result = check(input);
+    expect(result.summary).toMatchObject({
+      total: 8, valid: 8, needsVerification: 0, invalid: 0, duplicates: 0,
+    });
+    expect(result.results.map(entry => entry.decoded?.stateCode)).toEqual(codes);
+    expect(result.results.map(entry => entry.decoded?.state)).toEqual([
+      'Maharashtra', 'Maharashtra', 'Tamil Nadu', 'Tamil Nadu',
+      'Telangana', 'Telangana', 'Uttarakhand', 'Uttarakhand',
+    ]);
+  });
+
   it('does not split identifiers on commas, semicolons, or spaces', () => {
     const result = check(`${valid},${llp}\n${llp};${llp}\n${llp} ${llp}`);
     expect(result.summary).toMatchObject({ total: 3, valid: 0, invalid: 3 });

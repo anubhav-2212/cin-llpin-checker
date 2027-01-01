@@ -31,9 +31,35 @@ After the fix, the same tests (unchanged assertions) and the entire suite passed
 
 TypeScript type checking also passed. The final verbose run reported all 3 test files passing in 437 ms on this environment, including approximately 39 ms for 10,000 mixed inputs and 22 ms for a 100,000-character invalid single line. Timing is illustrative and machine-dependent, not a guaranteed browser performance benchmark.
 
+## ROC alias correction (second review)
+
+The project owner found that some CIN jurisdiction codes are associated with different ROC offices in the same state and requested a compatibility policy for four alternate codes.
+
+Before changing the mapping, the four new targeted regression tests failed:
+- PN: rejected as UNKNOWN_STATE_CODE.
+- TZ: flagged as disputed and incorrectly described as a possible Telangana code.
+- TS and UT: flagged as disputed rather than supported aliases.
+
+After the data-only fix and updates to the reference-list assertions, all four tests passed without changing their assertions. A separate test verifies that eight CINs (the four original/alias pairs) all decode to their respective states and retain their original codes, with zero false duplicates. PN and TZ use documented CINs; TS and UT use explicitly synthetic fixtures as described in [research.md](research.md).
+
+```
+Test Files  3 passed (3)
+     Tests  132 passed (132)
+  Duration  468ms
+```
+
+| Suite | Passed |
+|---|---:|
+| CIN | 98 |
+| LLPIN | 23 |
+| Batch | 11 |
+| **Total** | **132 / 132** |
+
+TypeScript type checking passed again. The checker now supports 40 jurisdiction codes, flags five disputed codes, and retains all 12 company classifications.
+
 ## Coverage
 
-- Company decoding, all 36 primary state codes, all 8 disputed alternatives, and all 12 company classifications.
+- Company decoding, all 40 supported state/ROC codes, all 5 disputed alternatives, and all 12 company classifications.
 - Historic jurisdiction and incorporation dates, an early-year warning, future years, current-year calculation in India, and zero year.
 - Every CIN segment, multiple simultaneous failures, invalid/extra/missing characters and unsupported classifications.
 - LLPINs with absent/wrong/extra separators, non-ASCII digits, wrong segment lengths and malformed series.

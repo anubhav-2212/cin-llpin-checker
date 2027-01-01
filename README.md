@@ -20,7 +20,7 @@ Use `npm run test:watch` during development. The `dev`, `build` and `preview` Vi
 
 ```text
 src/
-  data/                 Primary and disputed state codes, company types
+  data/                 Supported state/ROC aliases, disputed codes, company types
   types/identifier.ts    Typed result, issue, options and batch contracts
   lib/
     normalize.ts         Trim outer whitespace; uppercase ASCII only
@@ -77,7 +77,7 @@ A `ValidationIssue` includes a stable code, affected field, human-readable messa
 - **Needs verification:** No hard errors but a disputed state code or unusually early historical year warrants MCA review.
 - **Invalid:** Structural failure, impossible/future year, or a code outside the supported reference lists. Hard errors take precedence over warnings.
 
-See [research and sources](docs/research.md) for the complete code lists and caveats. Industry codes are checked for five-digit syntax, not against an exhaustive official historical NIC enumeration. The underlying mapping is curated and not claimed to be an exhaustive authoritative MCA codebook.
+See [research and sources](docs/research.md) for the complete supported code lists and caveats, including multiple jurisdiction codes per state (MH/PN, TN/TZ, TG/TS and UR/UT). The checker keeps the original CIN state/ROC-associated code and decodes it to the state. Industry codes are checked for five-digit syntax, not against an exhaustive official historical NIC enumeration. The underlying mapping is curated and not claimed to be an exhaustive authoritative MCA codebook.
 
 ## Submission notes
 

@@ -76,12 +76,13 @@ describe('CIN state reference data', () => {
     ['KL', 'Kerala'], ['LD', 'Lakshadweep'], ['MH', 'Maharashtra'],
     ['ML', 'Meghalaya'], ['MN', 'Manipur'], ['MP', 'Madhya Pradesh'],
     ['MZ', 'Mizoram'], ['NL', 'Nagaland'], ['OR', 'Odisha'], ['PB', 'Punjab'],
-    ['PY', 'Puducherry'], ['RJ', 'Rajasthan'], ['SK', 'Sikkim'],
+    ['PN', 'Maharashtra'], ['PY', 'Puducherry'], ['RJ', 'Rajasthan'], ['SK', 'Sikkim'],
     ['TG', 'Telangana'], ['TN', 'Tamil Nadu'], ['TR', 'Tripura'],
-    ['UP', 'Uttar Pradesh'], ['UR', 'Uttarakhand'], ['WB', 'West Bengal'],
+    ['TS', 'Telangana'], ['TZ', 'Tamil Nadu'],
+    ['UP', 'Uttar Pradesh'], ['UR', 'Uttarakhand'], ['UT', 'Uttarakhand'], ['WB', 'West Bengal'],
   ] as const;
 
-  it('contains exactly the 36 agreed primary jurisdiction codes', () => {
+  it('contains exactly the 40 agreed supported jurisdiction codes', () => {
     expect(Object.keys(STATE_CODES).sort()).toEqual(expectedStates.map(([code]) => code).sort());
   });
 
@@ -91,7 +92,7 @@ describe('CIN state reference data', () => {
     expect(result.decoded).toMatchObject({ stateCode: code, state, incorporationYear: 1995 });
   });
 
-  const disputedCodes = ['CG', 'UT', 'UK', 'TZ', 'TS', 'OD', 'LA', 'DH'];
+  const disputedCodes = ['CG', 'UK', 'OD', 'LA', 'DH'];
   it('keeps disputed codes separate from the primary list', () => {
     expect(Object.keys(DISPUTED_STATE_CODES).sort()).toEqual([...disputedCodes].sort());
     expect(disputedCodes.every(code => !Object.hasOwn(STATE_CODES, code))).toBe(true);
@@ -104,6 +105,25 @@ describe('CIN state reference data', () => {
     expect(result.warnings).toMatchObject([{ code: 'DISPUTED_STATE_CODE', received: code, positions: [7, 8] }]);
     expect(result.decoded?.stateCode).toBe(code);
     expect(result.decoded?.state).toBeNull();
+  });
+
+  // PN/TZ are documented identifiers. TS/UT are synthetic format fixtures
+  // for the project owner's alias policy, not claimed registered companies.
+  it.each([
+    ['U29309PN2017PTC172718', 'PN', 'Maharashtra'],
+    ['U52110TZ1989PTC002498', 'TZ', 'Tamil Nadu'],
+    ['U62099TS2026PTC123456', 'TS', 'Telangana'],
+    ['U62099UT2026PTC012345', 'UT', 'Uttarakhand'],
+  ] as const)('accepts alias CIN %s and preserves %s for %s', (cin, code, state) => {
+    const result = check(cin);
+    expect(result).toMatchObject({
+      status: 'valid',
+      entityType: 'CIN',
+      normalizedInput: cin,
+      errors: [],
+      warnings: [],
+      decoded: { stateCode: code, state },
+    });
   });
 
   it('recognizes a documented pre-2014 Telangana CIN', () => {
